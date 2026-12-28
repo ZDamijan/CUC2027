@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Escape room: Grananje u C++</title>
+<meta name="claude:search" content="Escape room igra za nastavu programiranja na temu grananja u C++-u. Timovi u 60 minuta postavljaju deset skretnica u postavnici, a svaki tim dobiva svoju varijantu zadataka: dvostruko grananje if-else, složeni uvjeti s && i ||, višestruko grananje if - else if, redoslijed uvjeta, ugniježđeni if i viseći else, switch-case, switch bez break-a, switch sa znakovima, lov na grešku i završna brava sa zamkama. Ima odbrojavanje za blok sat, pomoći i krive pokušaje koji oduzimaju vrijeme, kod rezultata i nastavničku rang listu.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: napeto ali razigrano, kao razredna avantura
+   IDEA: postavnica kolodvora s 10 blokiranih skretnica; svaki riješen zadatak pali zelenu signalnu lampicu
+   PICTURE: upravljačka ploča sa skretnicama i lampicama + veliki sat odbrojavanja
+   COLOUR and TYPE: tamni grafit-indigo, signalno zelena, crveni alarm; IBM Plex Sans + Plex Mono za kod
+   LAYOUT: gore ploča i sat, ispod kartice zadataka u jednom stupcu */
+:root{color-scheme:light dark;--bg:light-dark(#eceef5,#11131f);--pan:light-dark(#ffffff,#1a1d2e);--ink:light-dark(#151a2e,#e6e8f2);--mut:light-dark(#545b76,#9aa0bb);--rack:#1d2136;--led:#2fd27a;--red:#ff5a4e;--line:light-dark(#d0d4e4,#2e3350)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}.wrap{max-width:1100px;margin:0 auto}
+h1,h2,h3{line-height:1.1;text-wrap:balance;margin:0 0 .4em}h1{font-size:clamp(30px,5vw,48px)}h2{font-size:clamp(22px,3vw,30px)}
+code,pre,.mono{font-family:"IBM Plex Mono",monospace}pre{overflow-x:auto}code{overflow-wrap:anywhere}
+button,input,select{font:inherit;font-size:16px}button{min-height:44px;border-radius:10px;border:0;padding:0 18px;cursor:pointer;font-weight:600}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--led);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.hero{background:var(--rack);color:#e6e8f2}
+.hgrid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:center}
+.hero p{color:#b9bdd4;max-width:60ch}
+.rackbox{background:#121526;border-radius:14px;padding:14px;box-shadow:inset 0 0 0 2px #2e3350,0 18px 40px #0007}
+.slot{display:flex;align-items:center;gap:12px;background:linear-gradient(#272c47,#1e2238);border-radius:6px;padding:9px 12px;margin-bottom:7px;font-family:"IBM Plex Mono",monospace;font-size:14px;color:#a3a8c4;cursor:pointer;border:0;width:100%;text-align:left;min-height:44px}
+.slot:last-child{margin-bottom:0}
+.led{width:12px;height:12px;border-radius:50%;background:var(--red);box-shadow:0 0 8px var(--red);flex:none}
+.slot.ok .led{background:var(--led);box-shadow:0 0 10px var(--led)}.slot.ok{color:#d6f5e3}
+.slot .sw{margin-left:auto;flex:none;width:54px;height:14px;position:relative}
+.slot .sw::before{content:"";position:absolute;left:0;right:0;top:6px;height:2px;background:#4a5175}
+.slot .sw::after{content:"";position:absolute;left:4px;top:6px;width:26px;height:2px;background:var(--red);transform-origin:left center;transform:rotate(-24deg)}
+.slot.ok .sw::after{background:var(--led);transform:none;width:46px}
+.clock{font-family:"IBM Plex Mono",monospace;font-size:clamp(44px,8vw,72px);font-weight:600;letter-spacing:.02em;color:var(--led);line-height:1}
+.clock.low{color:var(--red)}
+.ctl{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px;align-items:center}
+.b1{background:var(--led);color:#06210f}.b2{background:#2e3350;color:#e6e8f2}#startBtn:disabled{opacity:.75;cursor:default}
+.team{background:#121526;color:#e6e8f2;border:1px solid #2e3350;border-radius:10px;padding:0 12px;min-height:44px;width:min(260px,100%)}
+.rules{background:#121526;border-left:4px solid var(--red);border-radius:8px;padding:12px 16px;margin:4px 0 18px;color:#d6d9ea;font-size:15px;max-width:60ch}.rules ul{margin:6px 0;padding-left:1.2em}.rules span{color:#a3a8c4;font-size:14px}
+.stat{display:flex;gap:18px;flex-wrap:wrap;margin-top:12px;font-size:14px;color:#a3a8c4}.stat b{color:#e6e8f2}
+.sel{width:auto;font-size:16px}.sel:disabled{opacity:.7}
+@media(max-width:760px){.hgrid{grid-template-columns:1fr}}
+</style>
+<header class="band hero">
+ <div class="wrap hgrid">
+  <div>
+   <h1>Bijeg iz postavnice</h1>
+   <p>Virus <b>IFKO</b> preuzeo je postavnicu glavnog kolodvora i blokirao sve skretnice. Vlak s vašim razredom krenut će tek kad ispravno postavite svih deset skretnica. Svaka skretnica čuva jedan zadatak iz grananja u C++-u. Prije starta odaberite broj tima koji vam je dodijelio nastavnik. Imate 60 minuta. Prva skretnica otvara se kad pokrenete sat, a svaka sljedeća tek kad riješite prethodnu.</p>
+   <div class="rules">
+    <b>Pravila vremena</b>
+    <ul>
+     <li>Svaka zatražena <b>pomoć</b> oduzima <b>2 minute</b>.</li>
+     <li>Svaki <b>krivi pokušaj</b> oduzima <b>2 minute</b>.</li>
+     <li>Sat se ne može zaustaviti. Ne zaustavlja ga ni osvježavanje stranice.</li>
+    </ul>
+    <span>Zato prvo provjerite rješenje na papiru, a tek onda kliknite „Postavi skretnicu”.</span>
+   </div>
+   <div class="clock" id="clock">60:00</div>
+   <div class="ctl">
+    <input class="team" id="team" placeholder="Ime tima" aria-label="Ime tima">
+    <select class="team sel" id="varSel" aria-label="Broj tima (određuje varijantu zadataka)"></select>
+    <button class="b1" id="startBtn">Pokreni sat</button>
+   </div>
+   <div class="stat"><span>Postavljeno: <b id="sDone">0/10</b></span><span>Pomoći: <b id="sHints">0</b> (−2 min svaka)</span><span>Krivi pokušaji: <b id="sWrong">0</b> (−2 min svaki)</span></div>
+  </div>
+  <div class="rackbox" id="rack" aria-label="Upravljačka ploča sa skretnicama"></div>
+ </div>
+</header>
+
+<style>
+.puz{background:var(--pan);border:1px solid var(--line);border-radius:16px;padding:clamp(18px,3vw,30px);margin:0 auto 22px;max-width:1100px}
+.puz.locked{opacity:.6;padding-block:16px}.puz.locked h2{font-size:20px;margin:0}.puz.locked p{margin:6px 0 0}
+.puz.ok{border-color:var(--led)}
+.ph{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.ph .led{width:14px;height:14px}
+.puz.ok .ph .led{background:var(--led);box-shadow:0 0 10px var(--led)}
+.tag{font-size:14px;color:var(--mut)}
+.arr{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px}
+.cell{display:grid;justify-items:center;font-family:"IBM Plex Mono",monospace}
+.cell b{display:grid;place-items:center;min-width:46px;padding:0 6px;height:42px;border-radius:8px;background:light-dark(#dfe2f0,#272c47);font-size:17px}
+pre.code{background:#121526;color:#dcdff0;border-radius:10px;padding:14px;font-size:14px;line-height:1.6}
+pre.code i{color:#646b8f;font-style:normal;display:inline-block;width:2.2em}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:14px}
+.fields label{display:grid;gap:4px;font-size:15px;font-weight:600;align-content:end}
+.fields input{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px;font-family:"IBM Plex Mono",monospace}
+.acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;align-items:center}
+.hint{background:light-dark(#fff6d6,#2d2a14);border-radius:10px;padding:10px 14px;margin-top:10px;font-size:15px}
+.msg{font-weight:600}.msg.no{color:var(--red)}.msg.yes{color:light-dark(#11804a,var(--led))}
+.shake{animation:sh .35s}@keyframes sh{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.legend{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.legend span{font-family:"IBM Plex Mono",monospace;background:light-dark(#dfe2f0,#272c47);border-radius:8px;padding:6px 10px;font-size:15px}
+.tmbar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;border:2px solid var(--led)}.tmbar button{margin-left:auto}
+.snips{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px;margin-top:12px}.snips pre{margin:4px 0 0}
+</style>
+<main class="band" id="puzzles" style="padding-top:clamp(24px,4vw,48px)"></main>
+
+<style>
+.win{position:fixed;inset:0;background:#11131fe8;display:none;place-items:center;padding:16px;z-index:9}
+.win.on{display:grid}.wcard{background:var(--rack);color:#e6e8f2;border-radius:18px;padding:clamp(22px,4vw,40px);max-width:520px;text-align:center;box-shadow:0 0 0 2px var(--led)}
+.wcard .clock{font-size:52px}
+.rcode{font-family:"IBM Plex Mono",monospace;font-size:clamp(24px,6vw,34px);font-weight:600;background:#121526;color:var(--led);border-radius:10px;padding:10px 14px;margin-bottom:16px;letter-spacing:.04em}
+footer{color:var(--mut);font-size:14px;text-align:center}
+</style>
+<div class="win" id="win" role="dialog" aria-modal="true" aria-labelledby="wt"><div class="wcard">
+ <h2 id="wt">Vlak je krenuo!</h2>
+ <p id="wteam"></p>
+ <div class="clock" id="wtime">00:00</div>
+ <p id="wdet" style="color:#b9bdd4"></p>
+ <p style="margin:14px 0 4px;color:#b9bdd4;font-size:14px">Kod rezultata za nastavnika</p>
+ <div class="rcode" id="rcode"></div>
+ <p style="color:#b9bdd4;font-size:14px">Rang: više skretnica, zatim više preostalog vremena.</p>
+ <button class="b1" id="wclose">Zatvori</button>
+</div></div>
+<style>
+.rank{background:var(--pan);border:1px solid var(--line);border-radius:16px;padding:clamp(18px,3vw,30px);max-width:1100px;margin:0 auto}
+.rank ol{margin:.4em 0 0;padding-left:1.3em}.rank li{margin-bottom:6px}
+</style>
+<section class="band" style="padding-top:0"><div class="rank">
+ <h2>Kako se rangiraju timovi</h2>
+ <ol>
+  <li><b>Najviše postavljenih skretnica.</b> Tim koji postavi svih 10 skretnica uvijek je ispred tima koji ih je postavio manje.</li>
+  <li><b>Najviše preostalog vremena.</b> Među timovima s jednakim brojem skretnica pobjeđuje onaj kojem je ostalo više vremena na satu. Svaka pomoć i svaki krivi pokušaj oduzimaju po 2 minute, pa preostalo vrijeme već uključuje kazne.</li>
+ </ol>
+ <p class="tag">Kad sat dođe do 00:00, igra staje i bilježi se broj postavljenih skretnica. Na kraju svaki tim pročita nastavniku <b>kod rezultata</b> sa završnog ekrana. Nastavnik ga upiše u rang listu u nastavničkom dijelu, a stranica sama složi poredak.</p>
+</div></section>
+<style>
+.keyp{max-width:1100px;margin:0 auto}.keyp details{background:var(--pan);border:1px solid var(--line);border-radius:16px;padding:14px 20px}
+.keyp summary{cursor:pointer;font-weight:600;min-height:32px}
+.keyp form{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}
+.keyp input{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px}
+.scroll{overflow-x:auto}table.key{border-collapse:collapse;font-family:"IBM Plex Mono",monospace;font-size:13px;min-width:900px}
+.keyp textarea{width:100%;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:10px 12px;font:16px/1.5 "IBM Plex Mono",monospace}
+table.rk{border-collapse:collapse;width:100%;margin-top:12px}table.rk th,table.rk td{border-bottom:1px solid var(--line);padding:8px;text-align:left}table.rk td.n{text-align:right;font-family:"IBM Plex Mono",monospace;white-space:nowrap}table.rk tr.bad td{color:var(--red)}
+table.key th,table.key td{border:1px solid var(--line);padding:6px 8px;vertical-align:top;text-align:left}
+</style>
+<section class="band keyp" style="padding-top:0"><details>
+ <summary>Za nastavnika: rang lista i ključ</summary>
+ <form id="keyForm"><input id="pin" type="password" placeholder="PIN" aria-label="PIN nastavnika" autocomplete="off"><button class="b2">Prikaži ključ</button><span class="msg no" id="keyMsg"></span></form>
+ <div id="rankBox" hidden>
+  <h3>Rang lista</h3>
+  <p class="tag">Upišite kodove rezultata timova, jedan po retku. Iza koda možete dopisati ime tima, npr. <code>T4-8-1237-3-X9KQ Bitovi</code>.</p>
+  <textarea id="codes" rows="6" aria-label="Kodovi rezultata"></textarea>
+  <div class="acts"><button class="b1" id="rankBtn">Složi poredak</button><button class="b2" id="rankClr">Očisti</button></div>
+  <div class="scroll" id="rankOut"></div>
+  <h3 style="margin-top:24px">Odgovori po timovima</h3>
+ </div>
+ <div class="scroll" id="keyOut"></div>
+</details></section>
+<footer class="band">Pokažite ekran s konačnim vremenom nastavniku. Svi programi su u C++-u; pretpostavite <code>#include &lt;iostream&gt;</code> i <code>using namespace std;</code>.</footer>
+
+<style>
+.fclock{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));z-index:8;background:var(--rack);color:var(--led);font:600 clamp(24px,4vw,32px)/1 "IBM Plex Mono",monospace;padding:12px 16px;border-radius:14px;box-shadow:0 0 0 2px #2e3350,0 10px 30px #0006;pointer-events:none}
+.fclock.low{color:var(--red)}.fclock[hidden]{display:none}
+.fclock.hit{animation:hit 1.2s ease-out}
+@keyframes hit{0%{transform:scale(1)}12%{transform:scale(1.35);background:var(--red);color:#fff;box-shadow:0 0 0 4px var(--red),0 0 40px var(--red)}30%{transform:scale(.95) rotate(-3deg)}45%{transform:scale(1.1) rotate(3deg);background:var(--red);color:#fff}100%{transform:none}}
+.fpen{position:absolute;right:8px;bottom:100%;color:var(--red);font-size:22px;font-weight:600;text-shadow:0 1px 6px #000a;animation:up 1.6s ease-out forwards;white-space:nowrap}
+@keyframes up{0%{opacity:0;transform:translateY(10px)}15%{opacity:1}100%{opacity:0;transform:translateY(-46px)}}
+body{padding-bottom:84px}
+</style>
+<div class="fclock" id="fclock" hidden role="timer" aria-label="Preostalo vrijeme"><span id="fc">60:00</span></div>
+<script>
+{
+//GEN-START
+const V=10;
+const rng=s=>()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const rnd=(r,lo,hi)=>lo+Math.floor(r()*(hi-lo+1));
+const distinct=(r,k,lo,hi)=>{const s=new Set();while(s.size<k)s.add(rnd(r,lo,hi));return[...s]};
+const shuffle=(r,a)=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+function tryGen(v,d,fn){for(let t=0;t<5000;t++){const o=fn(rng(v*100003+d*977+t*7919));if(o)return o}throw Error("gen "+d)}
+const chips=a=>`<div class="arr">${a.map(x=>`<div class="cell"><b>${x}</b></div>`).join("")}</div>`;
+
+const G=[
+// 1. dvostruko grananje
+v=>tryGen(v,1,r=>{const K=rnd(r,10,30),D=rnd(r,3,9),M=rnd(r,2,4),ge=v%2===1,op=ge?">=":">";
+ const f=x=>(ge?x>=K:x>K)?x-D:x*M;const b=rnd(r,K+2,K+25);const q=v%3===0?[K,b]:[b,K];
+ return{t:"Dvostruko grananje",d:`IFKO je promijenio mjerni program prve skretnice. Program čita broj <code>x</code> i ovisno o uvjetu izvršava <b>točno jednu</b> od dviju grana: ili granu <code>if</code> ili granu <code>else</code>.`,
+ code:["int x;","cin >> x;",`if (x ${op} ${K})`,`    x = x - ${D};`,"else",`    x = x * ${M};`,"cout << x;"],
+ f:q.map(x=>[`Što program ispiše za unos ${x}?`,f(x)]),
+ h:[`Uvjet x ${op} ${K} ${ge?"vrijedi i kad je x točno jednak":"ne vrijedi kad je x točno jednak"} ${K}.`,`Za x = ${K} izvršava se grana ${ge?"if":"else"}, pa je rezultat ${f(K)}.`]}}),
+// 2. složeni uvjeti
+v=>tryGen(v,2,r=>{const A=rnd(r,3,5),B=rnd(r,15,30),C=rnd(r,2,B-1),tA=v%2===0;
+ const cond=tA?x=>(x%A===0&&x>B)||x===C:x=>(x>=B&&x%A!==0)||x===C;
+ const line=tA?`if ((x % ${A} == 0 && x > ${B}) || x == ${C})`:`if (!(x < ${B}) && x % ${A} != 0 || x == ${C})`;
+ const ins=distinct(r,5,1,50);if(ins.includes(C))return;ins.splice(rnd(r,0,5),0,C);
+ const out=ins.map(x=>cond(x)?1:0),ones=out.filter(x=>x).length;if(ones<2||ones>4)return;
+ if(tA&&!ins.some(x=>x%A===0&&x<=B&&x!==C))return;
+ if(!tA&&!ins.some(x=>x>=B&&x%A===0))return;
+ if(!ins.some(x=>x===B||x===B+1))return;
+ return{t:"Složeni uvjeti",d:`Druga skretnica propušta vlak samo kad je složeni uvjet istinit. Program ispisuje <code>1</code> ako je uvjet istinit, a <code>0</code> ako nije. Program se pokreće šest puta, redom za ove ulaze:`,
+ extra:chips(ins),code:["int x;","cin >> x;",line,"    cout << 1;","else","    cout << 0;"],
+ f:[["Što program ispiše za ulaze redom? (znamenke jednu za drugom, npr. 101001)",out.join("")]],
+ h:["&& je istinit samo kad su oba dijela istinita, a || kad je barem jedan dio istinit.",tA?`Broj ${C} uvijek prolazi. Svi ostali moraju biti djeljivi s ${A} I strogo veći od ${B}.`:`&& ima prednost pred ||. Uvjet se čita kao ((x >= ${B}) && (x % ${A} != 0)) || (x == ${C}).`]}}),
+// 3. if - else if
+v=>tryGen(v,3,r=>{const g2=rnd(r,40,50),g3=g2+rnd(r,10,14),g4=g3+rnd(r,10,14),g5=g4+rnd(r,8,12);if(g5>95)return;
+ const T=[g5,g4,g3,g2],grade=b=>{for(let k=0;k<4;k++)if(b>=T[k])return 5-k;return 1},checks=b=>{for(let k=0;k<4;k++)if(b>=T[k])return k+1;return 4};
+ const p1=[g4,g3-1,g5-1,g2][v%4],p2=v%2?rnd(r,g3,g4-1):rnd(r,g2,g3-1);if(p1===p2)return;
+ return{t:"Višestruko grananje: if – else if",d:`Treća skretnica pretvara bodove s ispita u ocjenu. Uvjeti se provjeravaju <b>odozgo prema dolje</b>.`,
+ code:["int b;","cin >> b;","int ocj;",`if (b >= ${g5})`,"    ocj = 5;",`else if (b >= ${g4})`,"    ocj = 4;",`else if (b >= ${g3})`,"    ocj = 3;",`else if (b >= ${g2})`,"    ocj = 2;","else","    ocj = 1;","cout << ocj;"],
+ f:[[`Koju ocjenu dobiva učenik s ${p1} bodova?`,grade(p1)],[`Koliko se uvjeta (if) izračuna za ${p2} bodova?`,checks(p2)]],
+ h:["Izvršava se prva grana čiji je uvjet istinit. Sve grane ispod nje se preskaču i njihovi se uvjeti više ne računaju.",`Za ${p2} bodova provjerite redom: ${p2} >= ${g5}? ${p2} >= ${g4}? … Brojite svaki uvjet koji se izračuna, uključujući i onaj istiniti.`]}}),
+// 4. redoslijed uvjeta
+v=>tryGen(v,4,r=>{
+ if(v%2===0){const A=rnd(r,5,7),[P0,P1,P2,P3]=distinct(r,4,1,12),S=rnd(r,66,85);
+  return{t:"Redoslijed uvjeta",d:`Četvrta skretnica naplaćuje karte. Programer je htio da djeca mlađa od ${A} godina plaćaju ${P0} €, umirovljenici (65 i više) ${P3} €, mladi do 18 godina ${P1} €, a ostali ${P2} €. Ali uvjete je posložio krivim redom.`,
+  code:["int god;","cin >> god;","int cijena;",`if (god < ${A})`,`    cijena = ${P0};`,"else if (god >= 18)",`    cijena = ${P2};`,"else if (god >= 65)",`    cijena = ${P3};`,"else",`    cijena = ${P1};`,"cout << cijena;"],
+  f:[[`Koliko (u eurima) ispiše program za osobu od ${S} godina?`,P2],["U kojem je retku naredba koja se nikad ne izvrši?",9]],
+  h:[`Osoba od ${S} godina zadovoljava već uvjet u retku 6.`,"Ako je god >= 65, onda je sigurno i god >= 18. Može li program ikad doći do retka 9?"]}}
+ const T1=rnd(r,15,20),T2=rnd(r,27,32),t=rnd(r,T2+1,40);
+ return{t:"Redoslijed uvjeta",d:`Četvrta skretnica upravlja ventilatorom u lokomotivi. Programer je htio: ispod 0 °C brzina 0, iznad ${T2} °C brzina 3, iznad ${T1} °C brzina 2, inače brzina 1. Ali uvjete je posložio krivim redom.`,
+ code:["int t, brzina;","cin >> t;","if (t < 0)","    brzina = 0;",`else if (t > ${T1})`,"    brzina = 2;",`else if (t > ${T2})`,"    brzina = 3;","else","    brzina = 1;","cout << brzina;"],
+ f:[[`Što program ispiše za t = ${t}?`,2],["U kojem je retku naredba koja se nikad ne izvrši?",8]],
+ h:[`Za t = ${t} uvjet u retku 5 je već istinit.`,`Ako je t > ${T2}, onda je sigurno i t > ${T1}. Može li program ikad doći do retka 8?`]}}),
+// 5. ugniježđeni if, viseći else
+v=>tryGen(v,5,r=>{const A=rnd(r,2,9),B=rnd(r,2,9),[R1,R2]=distinct(r,2,3,9);
+ const x1=rnd(r,0,A),y1=rnd(r,0,B),x2=rnd(r,A+1,15),y2=rnd(r,0,B);
+ const q=[[x1,y1,0],[x2,y2,R2]];if(v%2)q.reverse();
+ return{t:"Ugniježđeni if i viseći else",d:`Peta skretnica ima <b>if unutar if-a</b>. IFKO je namjerno pokvario uvlačenje redaka da vas zbuni. Prevoditelju uvlačenje ne znači ništa.`,
+ code:["int x, y, r = 0;","cin >> x >> y;",`if (x > ${A})`,`    if (y > ${B})`,`        r = ${R1};`,"else",`    r = ${R2};`,"cout << r;"],
+ f:q.map(([x,y,a])=>[`Što program ispiše za x = ${x}, y = ${y}?`,a]),
+ h:["U C++-u else uvijek pripada najbližem prethodnom if-u koji još nema svoj else. Ovdje je to if u retku 4.",`Ako je x <= ${A}, vanjski if je lažan i preskače se sve u retcima 4–7, uključujući i else.`]}}),
+// 6. switch-case
+v=>tryGen(v,6,r=>{const M=v%2?4:5,[K1,K2]=distinct(r,2,2,9),K3=rnd(r,10,99);
+ const f=n=>{switch(n%M){case 0:return Math.floor(n/3);case 1:return n+K1;case 2:return n*K2;default:return K3}};
+ const pick=pr=>{for(let t=0;t<200;t++){const n=rnd(r,11,60);if(pr(n))return n}};
+ const n1=pick(n=>n%M===0&&n%3!==0),n2=pick(n=>n%M===1+(v%3===0?1:0)),n3=pick(n=>n%M>=3);if(!n1||!n2||!n3)return;
+ return{t:"switch-case",d:`Šesta skretnica bira kolosijek naredbom <code>switch</code>. Pazite: <code>n / 3</code> je cjelobrojno dijeljenje.`,
+ code:["int n;","cin >> n;","int r;",`switch (n % ${M}) {`,"    case 0:","        r = n / 3;","        break;","    case 1:",`        r = n + ${K1};`,"        break;","    case 2:",`        r = n * ${K2};`,"        break;","    default:",`        r = ${K3};`,"}","cout << r;"],
+ f:shuffle(r,[n1,n2,n3]).map(n=>[`Što program ispiše za n = ${n}?`,f(n)]),
+ h:[`Prvo izračunajte n % ${M}, pa nađite case s tom vrijednošću.`,`Ako nijedan case ne odgovara, izvršava se default. Dijeljenje dvaju int-ova odbacuje decimale: 7 / 3 = 2.`]}}),
+// 7. switch bez break-a
+v=>tryGen(v,7,r=>{const val=distinct(r,5,1,20),brk=[0,1,2,3].map(()=>r()<.35);const nb=brk.filter(x=>x).length;if(nb<1||nb>2)return;
+ const run=k=>{let i=k>=1&&k<=4?k-1:4,s=0,len=0;for(;i<5;i++){s+=val[i];len++;if(i<4&&brk[i])break}return[s,len]};
+ const ks=shuffle(r,[1,2,3,4,rnd(r,5,9)]).filter(k=>run(k)[1]>=2);if(ks.length<2)return;
+ if(!ks.slice(0,2).some(k=>k<=4))return;
+ const code=["int k;","cin >> k;","int s = 0;","switch (k) {"];
+ for(let i=0;i<4;i++){code.push(`    case ${i+1}:`,`        s += ${val[i]};`);if(brk[i])code.push("        break;")}
+ code.push("    default:",`        s += ${val[4]};`,"}","cout << s;");
+ return{t:"switch bez break-a",d:`IFKO je iz sedme skretnice izbrisao neke naredbe <code>break</code>. Pratite što se točno izvršava.`,code,
+ f:ks.slice(0,2).map(k=>[`Što program ispiše za k = ${k}?`,run(k)[0]]),
+ h:["Bez break-a program nastavlja izvršavati naredbe sljedećih case-ova i default-a, bez obzira na njihove oznake.",`Za k = ${ks[0]} krenite od odgovarajuće oznake i zbrajajte sve dok ne naiđete na break ili kraj switcha.`]}}),
+// 8. switch sa znakovima
+v=>tryGen(v,8,r=>{const a=rnd(r,20,60),b=rnd(r,3,9);if(a%b===0)return;const op2=v%4<2?"X":"x";
+ const f={"/":Math.floor(a/b),"%":a%b,"x":a*b,"X":0};
+ return{t:"switch sa znakovima",d:`Osma skretnica je mali kalkulator. Korisnik upisuje jedan znak, a <code>switch</code> odlučuje što se računa. Dvije oznake <code>case</code> jedna ispod druge dijele istu naredbu.`,
+ code:[`int a = ${a}, b = ${b};`,"char op;","cin >> op;","int r;","switch (op) {","    case '+':","        r = a + b;","        break;","    case '-':","        r = a - b;","        break;","    case '*':","    case 'x':","        r = a * b;","        break;","    case '/':","        r = a / b;","        break;","    case '%':","        r = a % b;","        break;","    default:","        r = 0;","}","cout << r;"],
+ f:[["Što se ispiše za unos /",f["/"]],["Što se ispiše za unos %",f["%"]],[`Što se ispiše za unos ${op2}`,f[op2]]],
+ h:["Dijeljenje dvaju int-ova odbacuje decimalni dio, a % daje ostatak tog dijeljenja.",`Znakovi 'x' i 'X' su različiti. Postoji li case baš za znak '${op2}'?`]}}),
+// 9. lov na grešku
+v=>{const B=BUGS[v];return{t:"Lov na grešku",d:`IFKO je ubacio grešku u program devete skretnice. <b>Simptom:</b> ${B.s} U kojem je retku greška?`,code:B.c,f:[["Broj retka s greškom",B.l]],h:B.h}},
+// 10. glavna brava
+v=>tryGen(v,10,r=>{const W=randWord(v),ids=shuffle(r,TR.map((_,i)=>i)).slice(0,5),sn=ids.map(i=>TR[i](r));
+ const vals=sn.map(s=>s.val);if(new Set(vals).size<5)return;
+ const dec=[...new Set(sn.map(s=>s.wr))].filter(x=>!vals.includes(x)).slice(0,3);if(dec.length<3)return;
+ const used=new Set(W),spare=shuffle(r,ABC.split("").filter(x=>!used.has(x)));
+ const legend=[...vals.map((x,i)=>[x,W[i]]),...dec.map((x,i)=>[x,spare[i]])].sort((p,q)=>p[0]-q[0]);
+ return{t:"Glavna skretnica: zamke",d:`Zadnja skretnica traži riječ. Za svaki isječak odredite što ispisuje, pa u legendi nađite slovo za taj broj. Slova složite redom kojim su isječci navedeni. Oprez: svaki isječak skriva po jednu zamku, a legenda sadrži i brojeve koje biste dobili da upadnete u zamku.`,
+ legend,snips:sn.map(s=>s.c),f:[["Lozinka (5 slova)",W]],
+ h:["Zamke koje se kriju: = umjesto ==, točka-zarez iza if-a, case bez break-a, viseći else, % s negativnim brojem, cjelobrojno dijeljenje, krivi redoslijed uvjeta i lanac usporedbi a < b < c.","Izraz a < b daje 0 ili 1. Izraz (x = 5) ima vrijednost 5, a to je istina. U C++-u je -7 % 2 jednako -1."]}})
+];
+const ABC="ABCDEFGHIKLMNOPRSTUVZ";
+const randWord=v=>{const r=rng(v*7717+321),L=ABC.split("");let w="";for(let k=0;k<5;k++)w+=L.splice(Math.floor(r()*L.length),1)[0];return w};
+const TR=[
+r=>{const x=rnd(r,3,15),e=x%2===0,a=x/2|0,b=3*x+1;return{c:[`int x = ${x};`,"int r = (x % 2 == 0) ? x / 2 : 3 * x + 1;","cout << r;"],val:e?a:b,wr:e?b:a}},
+r=>{const[A,B]=distinct(r,2,2,40),k=rnd(r,2,9);return{c:["int x = 0;",`int r = ${A};`,`if (x = ${k})`,`    r = ${B};`,"cout << r;"],val:B,wr:A}},
+r=>{const x=rnd(r,1,9),K=rnd(r,x+1,15),[A,B]=distinct(r,2,2,40);return{c:[`int x = ${x}, r = ${A};`,`if (x > ${K});`,`    r = ${B};`,"cout << r;"],val:B,wr:A}},
+r=>{const[a,b,c]=distinct(r,3,2,20);return{c:["int k = 1, s = 0;","switch (k) {",`    case 1: s += ${a};`,`    case 2: s += ${b};`,"            break;",`    case 3: s += ${c};`,"}","cout << s;"],val:a+b,wr:a}},
+r=>{const x=-rnd(r,1,9),y=rnd(r,1,9),[A,B,C]=distinct(r,3,2,40);return{c:[`int x = ${x}, y = ${y}, r = ${A};`,"if (x > 0)","    if (y > 0)",`        r = ${B};`,"else",`    r = ${C};`,"cout << r;"],val:A,wr:C}},
+r=>{const x=-(2*rnd(r,1,7)+1),[A,B]=distinct(r,2,2,40);return{c:[`int x = ${x}, r;`,"if (x % 2 == 1)",`    r = ${A};`,"else",`    r = ${B};`,"cout << r;"],val:B,wr:A}},
+r=>{const b=rnd(r,4,9),a=rnd(r,Math.ceil(b/2)+1,b-1),[P,Q]=distinct(r,2,2,40);return{c:[`int a = ${a}, b = ${b}, r;`,"if (a / b > 0)",`    r = ${P};`,"else",`    r = ${Q};`,"cout << r;"],val:Q,wr:P}},
+r=>{const b=rnd(r,76,89),[A,B,C]=distinct(r,3,2,40);return{c:[`int b = ${b}, r;`,"if (b >= 50)",`    r = ${A};`,"else if (b >= 75)",`    r = ${B};`,"else",`    r = ${C};`,"cout << r;"],val:A,wr:B}},
+r=>{const a=rnd(r,6,9),b=rnd(r,2,a-1),c=rnd(r,2,b),[A,B]=distinct(r,2,2,40);return{c:[`int a = ${a}, b = ${b}, c = ${c}, r;`,"if (a < b < c)",`    r = ${A};`,"else",`    r = ${B};`,"cout << r;"],val:A,wr:B}}
+];
+const BUGS=[
+{c:["int x;",`cout << "Unesi broj: ";`,"cin >> x;","if (x > 0)",`    cout << "pozitivan";`,"else if (x = 0)",`    cout << "nula";`,"else",`    cout << "negativan";`],l:6,s:"za unos 0 program ispiše „negativan”.",h:["Za x = 0 prvi uvjet je lažan. Što se događa u drugom uvjetu?","Koja je razlika između = i ==?"]},
+{c:["int bod;","cin >> bod;","int ocj = 1;","if (bod >= 50)","    ocj = 2;","if (bod >= 90);","    ocj = 5;","cout << ocj;"],l:6,s:"za 60 bodova program ispiše 5.",h:["Pogledajte pažljivo kraj svakog retka s if-om.","Točka-zarez iza if (…) znači praznu naredbu. Što se onda izvrši uvijek?"]},
+{c:["int mj;","cin >> mj;","if (mj < 1 && mj > 12)",`    cout << "Neispravan mjesec";`,"else if (mj <= 2 || mj == 12)",`    cout << "Zima";`,"else",`    cout << "Nije zima";`],l:3,s:"za mj = 15 program ispiše „Nije zima”.",h:["Za mj = 15, koji bi uvjet trebao biti istinit?","Može li broj istovremeno biti manji od 1 I veći od 12?"]},
+{c:["int a, b, c;","cin >> a >> b >> c;","bool ok = a > 0 && b > 0 && c > 0;","if (!ok)",`    cout << "Neispravno";`,"else if (a < b < c)",`    cout << "Rastuci";`,"else",`    cout << "Nisu rastuci";`],l:6,s:"za a = 5, b = 3, c = 2 program ispiše „Rastuci”.",h:["Izraz a < b daje 0 ili 1. Što se onda uspoređuje s c?","Za 5 3 2: (5 < 3) je 0, a 0 < 2 je istina. Kako se ispravno pišu dvije usporedbe?"]},
+{c:["int b;","cin >> b;","if (b >= 90)","    cout << 5;","else if (b > 75)","    cout << 4;","else if (b >= 60)","    cout << 3;","else if (b >= 50)","    cout << 2;","else","    cout << 1;"],l:5,s:"granica za četvorku je 75 bodova, ali za točno 75 bodova program ispiše 3.",h:["Pogledajte sve operatore usporedbe. Jesu li svi isti?","Uključuje li uvjet za četvorku i sam broj 75?"]},
+{c:["int k;","cin >> k;","switch (k) {","    case 1:",`        cout << "Start";`,"        break;","    case '2':",`        cout << "Pauza";`,"        break;","    default:",`        cout << "Nepoznato";`,"}"],l:7,s:"za unos 2 program ispiše „Nepoznato”.",h:["k je int. Čime se uspoređuje u svakom case-u?","Znak '2' ima ASCII kod 50, a nije broj 2."]},
+{c:["int x;","cin >> x;","if (x == 0)",`    cout << "nula ";`,"if (x % 2 == 1)",`    cout << "neparan";`,"else",`    cout << "paran";`],l:5,s:"za unos -3 program ispiše „paran”.",h:["Kolika je vrijednost -3 % 2 u C++-u?","U C++-u ostatak ima predznak djeljenika: -3 % 2 je -1. Kako napisati uvjet koji radi i za negativne?"]},
+{c:["int t;","cin >> t;","if (t < -50 || t > 60)",`    cout << "Senzor pokvaren";`,"else if (t >= 18 || t <= 24)",`    cout << "Ugodno";`,"else",`    cout << "Neugodno";`],l:5,s:"za t = 35 program ispiše „Ugodno”.",h:["Za t = 35, koji je dio kojeg uvjeta istinit?","Ugodno je kad je t između 18 i 24. Treba li tu || ili &&?"]},
+{c:["int a, b;","cin >> a >> b;","if (b == 0)",`    cout << "Ne moze";`,"else if (a / b > 0.5)",`    cout << "Vise od pola";`,"else",`    cout << "Najvise pola";`],l:5,s:"za a = 3, b = 4 program ispiše „Najvise pola”.",h:["Kolika je vrijednost 3 / 4 kad su a i b tipa int?","3 / 4 je 0 jer se decimale odbacuju. Kako dobiti 0.75?"]},
+{c:["int god;","cin >> god;","bool prijestupna;","if (god % 400 == 0)","    prijestupna = true;","else if (god % 100 == 0)","    prijestupna = false;","else if (god % 4 != 0)","    prijestupna = true;","else","    prijestupna = false;","cout << prijestupna;"],l:8,s:"za 2024. program ispiše 0, a za 2023. ispiše 1.",h:["Prijestupna je godina djeljiva s 4, osim stoljeća koja nisu djeljiva s 400.","Za 2023: koji uvjet postaje istinit? Treba li tamo != ili ==?"]}
+];
+const genAll=v=>G.map(g=>g(v));
+//GEN-END
+const N=s=>String(s).toUpperCase().replace(/[^0-9A-ZČĆŽŠĐ]/g,"");
+const H=s=>{s=N(s);let x=5381;for(const c of s)x=((x*33)^c.codePointAt(0))>>>0;return x.toString(36)};
+const PIN="yjpgr2";
+const SALT="ifko-grananje";
+const T=3600;
+const chk=(t,d,r,w)=>H(SALT+t+"|"+d+"|"+r+"|"+w).toUpperCase().padStart(4,"0").slice(-4);
+const mmss=r=>String(Math.floor(r/60)).padStart(2,"0")+String(r%60).padStart(2,"0");
+const makeCode=()=>{const t=S.v+1,d=S.done.length,r=S.fin,w=S.wrong;return`T${t}-${d}-${mmss(r)}-${w}-${chk(t,d,r,w)}`};
+function parseCode(line){
+ const m=line.trim().match(/^T(\d{1,2})\s*-\s*(\d{1,2})\s*-\s*(\d{1,2}):?(\d{2})\s*-\s*(\d{1,3})\s*-\s*([0-9A-Za-z]{4})\s*(.*)$/);
+ if(!m)return{bad:"Neispravan oblik koda",raw:line.trim()};
+ const t=+m[1],d=+m[2],r=+m[3]*60+ +m[4],w=+m[5],c=m[6].toUpperCase();
+ const o={t,d,r,w,name:m[7].trim(),raw:line.trim()};
+ if(t<1||t>V||d>10||r>T||chk(t,d,r,w)!==c)o.bad="Kontrolni dio ne odgovara";
+ return o}
+const CKEY="escape-grananje-codes";
+function rank(){
+ const L=$("codes").value.split("\n").filter(x=>x.trim());try{localStorage.setItem(CKEY,$("codes").value)}catch(e){}
+ const rows=L.map(parseCode),ok=rows.filter(x=>!x.bad),bad=rows.filter(x=>x.bad);
+ ok.sort((a,b)=>b.d-a.d||b.r-a.r);
+ const seen={};ok.forEach(x=>{x.dup=seen[x.t];seen[x.t]=1});
+ let place=0;ok.forEach((x,i)=>{const p=ok[i-1];if(!p||p.d!==x.d||p.r!==x.r)place=i+1;x.place=place});
+ $("rankOut").innerHTML=rows.length?`<table class="rk"><thead><tr><th>Mjesto</th><th>Tim</th><th>Skretnice</th><th>Preostalo vrijeme</th><th>Krivi pokušaji</th></tr></thead><tbody>${ok.map(x=>`<tr><td class="n"><b>${x.place}.</b></td><td>Tim ${x.t}${x.name?" · "+esc(x.name):""}${x.dup?' <span class="msg no">(dvostruki unos)</span>':""}</td><td class="n">${x.d}/10</td><td class="n">${fmt(x.r)}</td><td class="n">${x.w}</td></tr>`).join("")}${bad.map(x=>`<tr class="bad"><td>✗</td><td colspan="4">${esc(x.raw)} · ${x.bad}</td></tr>`).join("")}</tbody></table>`:`<p class="tag">Još nema upisanih kodova.</p>`}
+const esc=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+const $=id=>document.getElementById(id);
+const KEY="escape-grananje-v1";
+const fresh=(team,v)=>({done:[],hints:{},wrong:0,t0:null,team:team||"",fin:null,out:false,v:v||0});
+let S=fresh(),TM=false,TV=0;
+try{const o=JSON.parse(localStorage.getItem(KEY));if(o)S=Object.assign(S,o)}catch(e){}
+let P=genAll(S.v);
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const hintCount=()=>Object.values(S.hints).reduce((a,b)=>a+b,0);
+const pen=()=>(hintCount()+S.wrong)*120;
+const started=()=>S.t0!==null||S.done.length||hintCount()||S.wrong;
+const left=()=>S.t0===null?T:T-Math.floor((Date.now()-S.t0)/1000);
+const startClock=()=>{if(S.t0===null&&S.fin===null){S.t0=Date.now();save()}};
+const fmt=t=>String(Math.floor(t/60)).padStart(2,"0")+":"+String(t%60).padStart(2,"0");
+const codeHTML=c=>`<pre class="code">${c.map((l,k)=>`<i>${k+1}</i>${esc(l)}`).join("\n")}</pre>`;
+
+$("varSel").innerHTML=Array.from({length:V},(_,i)=>`<option value="${i}">Tim ${i+1}</option>`).join("");
+function render(){
+ $("varSel").value=TM?TV:S.v;$("varSel").disabled=!TM&&!!started();
+ $("puzzles").innerHTML=(TM?`<div class="puz tmbar"><b>Nastavnički pregled: Tim ${TV+1}.</b> Svi zadaci su otvoreni s upisanim rješenjima i svim pomoćima, samo za pregled, a sat i bodovanje se ne mijenjaju. Varijantu drugog tima birate u izborniku gore.<button class="b2" data-tm="1">Zatvori pregled</button></div>`:"")+P.map((p,i)=>{
+  const ok=(!TM||TV===S.v)&&S.done.includes(i),open=TM||S.t0!==null&&(i===0||S.done.includes(i-1)),nh=TM?p.h.length:S.hints[i]||0;
+  if(!ok&&!open)return `<section class="puz locked" id="p${i}"><div class="ph"><span class="led"></span><h2>Skretnica ${i+1} · blokirana</h2></div><p class="tag">${i===0?"Pokrenite sat da se otvori prva skretnica.":`Zadatak se prikazuje tek kad riješite skretnicu ${i}.`}</p></section>`;
+  let body=`<p>${p.d}</p>`;
+  if(p.extra)body+=p.extra;
+  if(p.code)body+=codeHTML(p.code);
+  if(p.legend)body+=`<div class="tag">Legenda: ispis → slovo</div><div class="legend">${p.legend.map(([a,b])=>`<span>${a} → ${b}</span>`).join("")}</div><div class="snips">${p.snips.map((s,k)=>`<div><div class="tag">Isječak ${k+1}</div>${codeHTML(s)}</div>`).join("")}</div>`;
+  return `<section class="puz ${ok?"ok":""}" id="p${i}">
+   <div class="ph"><span class="led"></span><h2>Skretnica ${i+1} · ${p.t}</h2><span class="tag">Tim ${(TM?TV:S.v)+1}</span></div>${body}
+   <form class="fields" data-i="${i}">${p.f.map((f,k)=>`<label>${f[0]}<input id="f${i}_${k}" autocomplete="off" ${ok||TM?`disabled value="${esc(f[1])}"`:""}></label>`).join("")}</form>
+   <div class="acts">${TM?`<span class="msg yes">Rješenje i sve pomoći prikazani (nastavnički pregled)</span>`:ok?`<span class="msg yes">Skretnica postavljena ✓</span>`:`<button class="b1" data-c="${i}">Postavi skretnicu</button><button class="b2" data-h="${i}" ${nh>=p.h.length?"disabled":""}>Pomoć (${nh}/${p.h.length})</button><span class="msg" id="m${i}" aria-live="polite"></span>`}</div>
+   ${p.h.slice(0,nh).map(t=>`<div class="hint">${t}</div>`).join("")}
+  </section>`}).join("");
+ $("rack").innerHTML=P.map((p,i)=>`<button class="slot ${S.done.includes(i)?"ok":""}" data-go="${i}"><span class="led"></span>SKRETNICA-${String(i+1).padStart(2,"0")} ${S.done.includes(i)?"POSTAVLJENA":"BLOKIRANA"}<span class="sw"></span></button>`).join("");
+ $("sDone").textContent=S.done.length+"/"+P.length;$("sHints").textContent=hintCount();$("sWrong").textContent=S.wrong;
+ $("team").value=S.team;tick();
+}
+function tick(){
+ const eff=S.fin!==null?S.fin:left()-pen();
+ if(eff<=0&&S.fin===null){S.out=true;S.fin=0;save();finish()}
+ $("clock").textContent=$("fc").textContent=fmt(Math.max(eff,0));$("clock").classList.toggle("low",eff<600);$("fclock").classList.toggle("low",eff<600);$("fclock").hidden=S.t0===null&&S.fin===null;
+ $("startBtn").textContent=S.fin!==null?"Igra završena":S.t0!==null?"Sat radi":"Pokreni sat";$("startBtn").disabled=S.t0!==null||S.fin!==null;
+}
+setInterval(tick,1000);
+function penFx(){const f=$("fclock");f.classList.remove("hit");void f.offsetWidth;f.classList.add("hit");const d=document.createElement("span");d.className="fpen";d.textContent="−2:00";f.appendChild(d);setTimeout(()=>d.remove(),1700)}
+function check(i){
+ if(TM||S.fin!==null||S.t0===null||S.done.includes(i))return;
+ const p=P[i],ok=p.f.every((f,k)=>N($(`f${i}_${k}`).value)===N(f[1])&&N(f[1])!=="");
+ if(ok){S.done.push(i);if(S.done.length===P.length)finish();save();render();const nx=$("p"+(i+1));if(nx)nx.scrollIntoView({behavior:"smooth",block:"start"})}
+ else{S.wrong++;save();$("sWrong").textContent=S.wrong;tick();penFx();const m=$("m"+i);m.textContent="Pogrešno. −2 minute. Provjerite korake.";m.className="msg no";const c=$("p"+i);c.classList.remove("shake");void c.offsetWidth;c.classList.add("shake")}
+}
+function finish(){
+ if(!S.out)S.fin=Math.max(left()-pen(),0);
+ $("wt").textContent=S.out?"Vrijeme je isteklo!":"Vlak je krenuo!";
+ $("wteam").textContent=(S.team||`Tim ${S.v+1}`)+(S.out?` je postavio ${S.done.length} od ${P.length} skretnica.`:" je pobijedio IFKO-a!");
+ $("wtime").textContent=fmt(S.fin);
+ $("wdet").textContent=`Preostalo vrijeme (kazne već oduzete) · skretnice: ${S.done.length}/${P.length} · pomoći: ${hintCount()} · krivi pokušaji: ${S.wrong}`;
+ $("rcode").textContent=makeCode();
+ $("win").classList.add("on");
+}
+document.addEventListener("click",e=>{
+ const t=e.target.closest("button");if(!t)return;
+ if(t.dataset.tm){TM=false;P=genAll(S.v);render();window.scrollTo(0,0)}
+ else if(t.dataset.c)check(+t.dataset.c);
+ else if(t.dataset.h){if(TM||S.t0===null||S.fin!==null)return;const i=+t.dataset.h;S.hints[i]=(S.hints[i]||0)+1;save();render();penFx()}
+ else if(t.dataset.go){const el=$("p"+t.dataset.go);if(el)el.scrollIntoView({behavior:"smooth",block:"start"})}
+});
+document.addEventListener("submit",e=>{e.preventDefault();const i=e.target.dataset.i;if(i!==undefined)check(+i)});
+$("startBtn").onclick=()=>{startClock();render()};
+$("varSel").onchange=e=>{if(TM){TV=+e.target.value;P=genAll(TV);render();return}if(started())return;S.v=+e.target.value;P=genAll(S.v);save();render()};
+$("team").oninput=e=>{S.team=e.target.value;save()};
+$("wclose").onclick=()=>$("win").classList.remove("on");
+$("keyForm").onsubmit=e=>{e.preventDefault();const m=$("keyMsg");
+ if(H($("pin").value)!==PIN){m.textContent="Pogrešan PIN.";return}
+ m.textContent="";$("rankBox").hidden=false;try{$("codes").value=localStorage.getItem(CKEY)||""}catch(e){}rank();$("keyOut").innerHTML=`<table class="key"><thead><tr><th>Tim</th>${Array.from({length:10},(_,i)=>`<th>S${i+1}</th>`).join("")}</tr></thead><tbody>${Array.from({length:V},(_,v)=>`<tr><td><b>${v+1}</b></td>${genAll(v).map(p=>`<td>${p.f.map(f=>esc(f[1])).join("<br>")}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+ $("pin").value="";TM=true;TV=S.v;render();$("puzzles").scrollIntoView({behavior:"smooth"})};
+$("rankBtn").onclick=rank;
+$("rankClr").onclick=()=>{$("codes").value="";rank()};
+render();if(S.fin!==null)finish();
+}
+</script>
+</body>
+</html>
